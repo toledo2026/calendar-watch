@@ -1,0 +1,53 @@
+name: Créneaux Paris
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/watch.yml', 'monitor.py']
+  schedule:
+    - cron: '3,13,23,33,43,53 * 5-8 12 *'
+    - cron: '0 13 8 12 *'
+permissions:
+  contents: write
+  issues: write
+  actions: write
+concurrency:
+  group: calendar-watch
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Vérifier la date de fin
+        id: deadline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $(date -u +%s) -ge $(date -ud '2026-12-08 13:00:00Z' +%s) ]]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/watch.yml/disable"
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.deadline.outputs.active == 'true'
+        with:
+          ref: main
+      - name: Lire le calendrier et enregistrer le relevé
+        if: steps.deadline.outputs.active == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --quiet playwright==1.56.0
+          python monitor.py
+          if [[ $(date -u +%s) -ge $(date -ud '2026-12-08 13:00:00Z' +%s) ]]; then exit 0; fi
+          if [[ -f notice.md ]]; then
+            gh issue create --title "Créneau disponible à Paris" --body-file notice.md
+          fi
+          if ! git diff --quiet -- last-check.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add last-check.json
+            git commit -m 'Actualiser le dernier relevé'
+            git push origin HEAD:main
+          fi
