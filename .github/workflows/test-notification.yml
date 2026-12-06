@@ -1,0 +1,25 @@
+name: Test ponctuel de notification
+on:
+  push:
+    branches: [test-notification-20261206]
+    paths: [.github/workflows/test-notification.yml]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tester la lecture et la notification du fil
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop=$(date -ud '2026-12-08 13:00:00Z' +%s)
+          (( $(date +%s) < stop )) || exit 0
+          python -m pip install --quiet playwright==1.56.0
+          timeout "$((stop-$(date +%s)))" python -u monitor.py
+          (( $(date +%s) < stop )) || exit 0
+          gh pr comment 1 --body "TEST de notification GitHub Actions n°$GITHUB_RUN_ID. Lecture du calendrier réussie. Ceci est un essai de livraison et ne signale aucun nouveau créneau. Aucune réservation."
